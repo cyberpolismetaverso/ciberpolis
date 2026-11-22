@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cyberpolis · Ciudad Digital Segura</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1160; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #zona { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); color: #fff; background: rgba(20,40,110,.6);
+          border: 1px solid #3fe9ff; border-radius: 20px; padding: 6px 18px; font-size: 16px; }
+  #info { position: fixed; left: 14px; bottom: 14px; color: #e6f7ff; background: rgba(20,40,110,.6);
+          border: 1px solid #3fe9ff; border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5; max-width: 290px; }
+</style>
+</head>
+<body>
+<div id="zona">Plaza exterior</div>
+<div id="info">
+  Clic: capturar ratón · WASD / flechas: moverte · Shift: correr<br>
+  Entra por la puerta central · V: vista aérea<br>
+  Móvil: arrastra a la izquierda para andar y a la derecha para mirar
+</div>
+<script src="three.min.js"></script>
+<script>
+/* ===== CYBERPOLIS · plantilla Three.js (r128) =====
+   Para Viverse: sube esta carpeta como proyecto web (index.html en la raíz).
+   Textos, colores y zonas se cambian en CONFIG. */
+const CONFIG = {
+  nombre: "CYBERPOLIS", subtitulo: "Ciudad Digital Segura",
+  cian: 0x3fe9ff, azul: 0x2d6bff, rosa: 0xff5fd0,
+  zonas: [
+    { nombre: "Ciberseguridad", color: 0x3fe9ff, x: -8, z: -5 },
+    { nombre: "Laboratorio Tech", color: 0x9b6bff, x: 8, z: -5 },
+    { nombre: "Zona de Retos", color: 0xffb02e, x: -8, z: 3 },
+    { nombre: "Auditorio", color: 0xff5fd0, x: 8, z: 3 }
+  ],
+  velocidad: 5, correr: 1.8, alturaOjos: 1.7
+};
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x6a4aa8, 70, 280);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 500);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+/* ---------- Texturas por código ---------- */
+const hex = n => "#" + n.toString(16).padStart(6, "0");
+function lienzo(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; }
+function panel(lineas, w, h, px, bg = "rgba(10,30,90,.88)", fg = "#e8fbff") {
+  const [c, g] = lienzo(w, h);
+  g.fillStyle = bg; g.beginPath(); g.roundRect ? g.roundRect(6, 6, w - 12, h - 12, 24) : g.rect(6, 6, w - 12, h - 12); g.fill();
+  g.strokeStyle = "#3fe9ff"; g.lineWidth = 6; g.stroke();
+  g.fillStyle = fg; g.font = "bold " + px + "px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  const paso = h / (lineas.length + 1);
+  lineas.forEach((l, i) => g.fillText(l, w / 2, paso * (i + 1)));
+  return new THREE.CanvasTexture(c);
+}
+function neonTexto(txt, color, w, h, px) {
+  const [c, g] = lienzo(w, h);
+  g.font = "900 " + px + "px Impact, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.shadowColor = color; g.shadowBlur = 30; g.fillStyle = "#fff"; g.strokeStyle = color; g.lineWidth = 8;
+  g.strokeText(txt, w / 2, h / 2); g.fillText(txt, w / 2, h / 2);
+  return new THREE.CanvasTexture(c);
+}
+function emblema(color = "#3fe9ff") { // escudo con candado
+  const [c, g] = lienzo(256, 256);
+  g.shadowColor = color; g.shadowBlur = 18;
+  g.fillStyle = "#0f2a78"; g.strokeStyle = color; g.lineWidth = 10;
+  g.beginPath(); g.moveTo(128, 14); g.lineTo(230, 50); g.lineTo(222, 140); g.quadraticCurveTo(200, 210, 128, 244);
+  g.quadraticCurveTo(56, 210, 34, 140); g.lineTo(26, 50); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.lineWidth = 14;
+  g.fillRect(88, 112, 80, 64); g.beginPath(); g.arc(128, 108, 26, Math.PI, 0); g.stroke();
+  g.fillStyle = "#0f2a78"; g.beginPath(); g.arc(128, 140, 8, 0, 7); g.fill();
+  return new THREE.CanvasTexture(c);
+}
+function texVidrio() {
+  const [c, g] = lienzo(256, 256);
+  const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, "#143a96"); gr.addColorStop(1, "#0b1f66");
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (Math.random() < 0.3) { g.fillStyle = "rgba(90,220,255,.45)"; g.fillRect(x * 32, y * 32, 32, 32); }
+  g.strokeStyle = "rgba(190,240,255,.9)"; g.lineWidth = 3;
+  for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, 256); g.moveTo(0, i * 32); g.lineTo(256, i * 32); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function texCielo() {
+  const [c, g] = lienzo(8, 512);
+  const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, "#150c55"); gr.addColorStop(0.45, "#4a2aa6"); gr.addColorStop(0.75, "#c04fc0"); gr.addColorStop(1, "#ffa07a");
+  g.fillStyle = gr; g.fillRect(0, 0, 8, 512);
+  return new THREE.CanvasTexture(c);
+}
+
+/* ---------- Utilidades ---------- */
+const colisiones = [];
+const emi = c => new THREE.MeshBasicMaterial({ color: c });
+function caja(w, h, d, x, y, z, mat, solido = false) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); scene.add(m);
+  if (solido) colisiones.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+  return m;
+}
+function plano(tex, w, h, x, y, z, ry = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  m.position.set(x, y, z); m.rotation.y = ry; scene.add(m); return m;
+}
+function luz(color, i, x, y, z, d) { const l = new THREE.PointLight(color, i, d); l.position.set(x, y, z); scene.add(l); }
+const blanco = new THREE.MeshStandardMaterial({ color: 0xe6edff, metalness: 0.5, roughness: 0.3 });
+const vidrioTex = texVidrio();
+const vidrio = new THREE.MeshStandardMaterial({ color: 0x4f78d8, map: vidrioTex, emissive: 0xffffff, emissiveMap: vidrioTex, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.25 });
+
+/* ---------- Cielo, luz y plaza ---------- */
+const cielo = new THREE.Mesh(new THREE.SphereGeometry(400, 16, 16), new THREE.MeshBasicMaterial({ map: texCielo(), side: THREE.BackSide, fog: false }));
+scene.add(cielo);
+scene.add(new THREE.HemisphereLight(0xc6c0ff, 0x4a3a8a, 1.0));
+const sol = new THREE.DirectionalLight(0xffc9a8, 0.6); sol.position.set(-40, 50, 60); scene.add(sol);
+
+const suelo = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshStandardMaterial({ color: 0x7d8ec8, metalness: 0.3, roughness: 0.45 }));
+suelo.rotation.x = -Math.PI / 2; scene.add(suelo);
+const rej = new THREE.GridHelper(500, 125, CONFIG.cian, 0xaab8ee);
+rej.position.y = 0.02; rej.material.transparent = true; rej.material.opacity = 0.35; scene.add(rej);
+// Camino luminoso hasta la puerta
+caja(5, 0.04, 36, 0, 0.04, 28, emi(0x9fe9ff));
+caja(0.2, 0.06, 36, -2.6, 0.05, 28, emi(CONFIG.cian)); caja(0.2, 0.06, 36, 2.6, 0.05, 28, emi(CONFIG.cian));
+
+// Horizonte de rascacielos lejanos
+for (let i = 0; i < 45; i++) {
+  const a = Math.random() * Math.PI * 2, r = 90 + Math.random() * 120, w = 8 + Math.random() * 12, h = 25 + Math.random() * 70;
+  caja(w, h, w, Math.cos(a) * r, h / 2, Math.sin(a) * r - 20, vidrio);
+}
+
+/* ---------- EDIFICIO CENTRAL ---------- */
+const H = 9, T = 0.5;
+caja(24, T, 20, 0, 0.05, 0, new THREE.MeshStandardMaterial({ color: 0xcfd8f5, metalness: 0.4, roughness: 0.3 }));
+caja(26, 0.5, 22, 0, H + 0.25, 0, blanco);
+caja(T, H, 20, -12, H / 2, 0, blanco, true);
+caja(T, H, 20, 12, H / 2, 0, blanco, true);
+caja(24, H, T, 0, H / 2, -10, blanco, true);
+caja(9.5, H, T, -7.25, H / 2, 10, blanco, true);
+caja(9.5, H, T, 7.25, H / 2, 10, blanco, true);
+caja(5, H - 4.5, T, 0, 4.5 + (H - 4.5) / 2, 10, blanco);
+caja(0.25, 4.5, 0.7, -2.6, 2.25, 10, emi(CONFIG.cian)); caja(0.25, 4.5, 0.7, 2.6, 2.25, 10, emi(CONFIG.cian));
+caja(5.45, 0.25, 0.7, 0, 4.6, 10, emi(CONFIG.cian));
+// Cartel y subtítulo
+plano(neonTexto(CONFIG.nombre, hex(CONFIG.cian), 1024, 200, 150), 12, 2.4, 0, 6.8, 10.35);
+plano(panel([CONFIG.subtitulo], 640, 110, 48), 6, 1, 0, 5.4, 10.35);
+// Franjas luminosas
+[0.9, 8.6].forEach(y => { const c = emi(y < 5 ? CONFIG.azul : CONFIG.cian);
+  caja(24.3, 0.15, 0.15, 0, y, 10.3, c); caja(24.3, 0.15, 0.15, 0, y, -10.3, c);
+  caja(0.15, 0.15, 20.3, -12.3, y, 0, c); caja(0.15, 0.15, 20.3, 12.3, y, 0, c); });
+// Volumen superior de cristal con escudo
+caja(20, 9, 16, 0, H + 4.75, 0, vidrio);
+caja(22, 0.4, 18, 0, H + 9.4, 0, blanco);
+caja(14, 4, 12, 0, H + 11.6, 0, vidrio);
+const aro = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.18, 8, 40), emi(CONFIG.cian));
+aro.position.set(0, H + 4.8, 8.1); scene.add(aro);
+plano(emblema(), 6.4, 6.4, 0, H + 4.8, 8.12);
+// Aguja
+caja(0.5, 14, 0.5, 0, H + 20, 0, blanco);
+const baliza = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 12), emi(0xff6bd0)); baliza.position.set(0, H + 27.3, 0); scene.add(baliza);
+
+/* ---------- ALA IZQUIERDA: torre con Wi‑Fi y anillo ---------- */
+caja(10, 24, 10, -25, 12, -4, vidrio, true);
+caja(10.4, 0.5, 10.4, -25, 24.2, -4, blanco);
+const anilloI = new THREE.Mesh(new THREE.TorusGeometry(9, 0.45, 10, 60), emi(CONFIG.cian));
+anilloI.rotation.x = Math.PI / 2; anilloI.position.set(-25, 15, -4); scene.add(anilloI);
+const discoI = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 0.3, 40), new THREE.MeshStandardMaterial({ color: 0xcfe0ff, transparent: true, opacity: 0.55 }));
+discoI.position.set(-25, 15, -4); scene.add(discoI);
+[1.2, 2.2, 3.2].forEach(r => { // símbolo Wi‑Fi
+  const a = new THREE.Mesh(new THREE.TorusGeometry(r, 0.14, 8, 24, Math.PI / 2), emi(CONFIG.cian));
+  a.rotation.z = Math.PI / 4; a.position.set(-25, 26, -4); scene.add(a); });
+const punto = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), emi(CONFIG.cian)); punto.position.set(-25, 26.1, -4); scene.add(punto);
+plano(panel(["Explora", "Aprende", "Protege"], 640, 360, 80), 8.5, 4.8, -25, 5.5, 1.1);
+
+/* ---------- ALA DERECHA: globo holográfico ---------- */
+caja(12, 9, 12, 26, 4.5, -4, vidrio, true);
+caja(12.4, 0.5, 12.4, 26, 9.2, -4, blanco);
+caja(1.6, 4, 1.6, 26, 11.5, -4, blanco);
+const globo = new THREE.Mesh(new THREE.SphereGeometry(6, 28, 20), new THREE.MeshBasicMaterial({ color: 0x3f9bff, wireframe: true }));
+globo.position.set(26, 19, -4); scene.add(globo);
+const nucleo = new THREE.Mesh(new THREE.SphereGeometry(5.8, 24, 16), new THREE.MeshBasicMaterial({ color: 0x1d4fd0, transparent: true, opacity: 0.55 }));
+nucleo.position.copy(globo.position); scene.add(nucleo);
+const anilloD = new THREE.Mesh(new THREE.TorusGeometry(9, 0.2, 8, 60), emi(CONFIG.rosa));
+anilloD.rotation.x = Math.PI / 2.4; anilloD.position.copy(globo.position); scene.add(anilloD);
+plano(panel(["Un mundo más", "seguro en línea"], 640, 360, 62), 8.5, 4.8, 26, 5, 2.1);
+luz(CONFIG.cian, 2, -25, 8, 8, 40); luz(CONFIG.rosa, 2, 26, 8, 8, 40); luz(CONFIG.cian, 1.5, 0, 6, 18, 40);
+
+/* ---------- PLAZA: fuente, árboles, cartel, dron ---------- */
+caja(0.1, 0.1, 0.1, 0, -5, 0, emi(0)); // marcador
+const FX = 17, FZ = 22;
+const cuenca = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.7, 32), blanco); cuenca.position.set(FX, 0.35, FZ); scene.add(cuenca);
+const agua = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.8, 0.1, 32), new THREE.MeshBasicMaterial({ color: 0x35e0ff })); agua.position.set(FX, 0.72, FZ); scene.add(agua);
+const bordeF = new THREE.Mesh(new THREE.TorusGeometry(4.25, 0.1, 8, 40), emi(CONFIG.cian)); bordeF.rotation.x = Math.PI / 2; bordeF.position.set(FX, 0.72, FZ); scene.add(bordeF);
+colisiones.push({ x0: FX - 4.2, x1: FX + 4.2, z0: FZ - 4.2, z1: FZ + 4.2 });
+const gotas = []; const gMat = emi(0xbff6ff);
+for (let i = 0; i < 40; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), gMat); scene.add(m); gotas.push(m); }
+luz(CONFIG.cian, 1.6, FX, 3, FZ, 14);
+
+[[-8, 16], [-9, 30], [-20, 34], [-31, 18], [-36, 30], [9, 36], [24, 38], [35, 22], [38, 34], [-18, 10], [35, 8], [-40, 8]].forEach(([x, z]) => {
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 2.4, 8), new THREE.MeshStandardMaterial({ color: 0x5a3f2e })); tr.position.set(x, 1.2, z); scene.add(tr);
+  const cp = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1), new THREE.MeshStandardMaterial({ color: 0x2fb36d, emissive: 0x0a4a34, flatShading: true })); cp.position.set(x, 3.8, z); scene.add(cp);
+  colisiones.push({ x0: x - 0.5, x1: x + 0.5, z0: z - 0.5, z1: z + 0.5 });
+});
+
+// Cartel de zonas con iconos de colores
+(function () {
+  const [c, g] = lienzo(512, 340);
+  g.fillStyle = "rgba(10,30,90,.92)"; g.fillRect(0, 0, 512, 340); g.strokeStyle = "#3fe9ff"; g.lineWidth = 8; g.strokeRect(4, 4, 504, 332);
+  CONFIG.zonas.forEach((z, i) => {
+    g.fillStyle = hex(z.color); g.beginPath(); g.arc(50, 52 + i * 78, 22, 0, 7); g.fill();
+    g.fillStyle = "#fff"; g.font = "bold 38px system-ui, sans-serif"; g.textBaseline = "middle"; g.fillText(z.nombre, 90, 54 + i * 78);
+  });
+  const cartel = plano(new THREE.CanvasTexture(c), 5, 3.3, -14, 2.4, 22, 0.35);
+  caja(0.2, 2, 0.2, -14, 1, 21.9, blanco);
+  colisiones.push({ x0: -16.5, x1: -11.5, z0: 21, z1: 23 });
+})();
+
+const dron = new THREE.Group();
+dron.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 1.2), blanco));
+const ojo = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), emi(CONFIG.cian)); ojo.position.y = -0.2; dron.add(ojo);
+[[-.8, -.8], [.8, -.8], [-.8, .8], [.8, .8]].forEach(([x, z]) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.04, 6, 16), emi(0xffffff)); r.rotation.x = Math.PI / 2; r.position.set(x, 0.2, z); dron.add(r); });
+scene.add(dron);
+
+/* ---------- INTERIOR: vestíbulo con 4 zonas ---------- */
+luz(CONFIG.cian, 2, 0, 7, 0, 26); luz(CONFIG.rosa, 1.4, -8, 5, -6, 18); luz(0xffb02e, 1.4, 8, 5, 4, 18);
+for (let x = -8; x <= 8; x += 4) caja(0.25, 0.06, 18, x, H - 0.05, 0, emi(x % 8 ? 0xffffff : CONFIG.cian));
+caja(0.14, 0.03, 18, 0, 0.12, 0, emi(CONFIG.cian));
+plano(panel(["Explora · Aprende · Protege"], 1024, 220, 72), 13, 2.8, 0, 5.5, -9.7);
+
+CONFIG.zonas.forEach(z => {
+  caja(3.4, 0.9, 2.2, z.x, 0.45, z.z, blanco, true);
+  caja(3.5, 0.08, 2.3, z.x, 0.92, z.z, emi(z.color));
+  caja(0.12, 2.4, 0.12, z.x, 2.1, z.z, blanco);
+  const p = plano(panel([z.nombre], 640, 200, 66), 3.6, 1.12, z.x, 3.6, z.z, Math.atan2(-z.x, -z.z + 0) + Math.PI);
+  p.lookAt(0, 3.6, 12);
+  luz(z.color, 0.8, z.x, 3, z.z, 8);
+});
+
+const holo = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 14), new THREE.MeshBasicMaterial({ color: CONFIG.cian, wireframe: true })); holo.position.set(0, 3, -1); scene.add(holo);
+const holoAnillo = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.07, 8, 40), emi(CONFIG.rosa)); holoAnillo.position.copy(holo.position); scene.add(holoAnillo);
+const escudo = plano(emblema(), 1.8, 1.8, 0, 3, -1);
+const peana = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.7, 0.5, 24), blanco); peana.position.set(0, 0.3, -1); scene.add(peana);
+colisiones.push({ x0: -1.8, x1: 1.8, z0: -2.8, z1: 0.8 });
+
+/* ---------- Jugador ---------- */
+const P = { x: 0, z: 40, yaw: 0, pitch: 0, r: 0.45 };
+const teclas = {}; let aereo = false, tAereo = 0;
+addEventListener("keydown", e => { teclas[e.code] = true; if (e.code === "KeyV") aereo = !aereo; });
+addEventListener("keyup", e => teclas[e.code] = false);
+const cv = renderer.domElement;
+cv.addEventListener("click", () => { if (!("ontouchstart" in window)) cv.requestPointerLock(); });
+addEventListener("mousemove", e => {
+  if (document.pointerLockElement !== cv) return;
+  P.yaw -= e.movementX * 0.0022; P.pitch = Math.max(-1.3, Math.min(1.3, P.pitch - e.movementY * 0.0022));
+});
+const toques = {}; let mover = { x: 0, y: 0 };
+cv.addEventListener("touchstart", e => { for (const t of e.changedTouches) toques[t.identifier] = { x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, izq: t.clientX < innerWidth / 2 }; });
+cv.addEventListener("touchmove", e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    const o = toques[t.identifier]; if (!o) continue;
+    if (o.izq) mover = { x: Math.max(-1, Math.min(1, (t.clientX - o.x0) / 50)), y: Math.max(-1, Math.min(1, (t.clientY - o.y0) / 50)) };
+    else { P.yaw -= (t.clientX - o.x) * 0.005; P.pitch = Math.max(-1.3, Math.min(1.3, P.pitch - (t.clientY - o.y) * 0.005)); }
+    o.x = t.clientX; o.y = t.clientY;
+  }
+}, { passive: false });
+cv.addEventListener("touchend", e => { for (const t of e.changedTouches) { if (toques[t.identifier]?.izq) mover = { x: 0, y: 0 }; delete toques[t.identifier]; } });
+const choca = (x, z) => colisiones.some(b => x > b.x0 - P.r && x < b.x1 + P.r && z > b.z0 - P.r && z < b.z1 + P.r);
+
+/* ---------- Bucle ---------- */
+const reloj = new THREE.Clock(), zonaEl = document.getElementById("zona");
+function animar() {
+  requestAnimationFrame(animar);
+  const dt = Math.min(reloj.getDelta(), 0.05), t = reloj.elapsedTime;
+  if (teclas.ArrowLeft) P.yaw += 1.8 * dt; if (teclas.ArrowRight) P.yaw -= 1.8 * dt;
+  const f = (teclas.KeyW || teclas.ArrowUp ? 1 : 0) - (teclas.KeyS || teclas.ArrowDown ? 1 : 0) - mover.y;
+  const s = (teclas.KeyD ? 1 : 0) - (teclas.KeyA ? 1 : 0) + mover.x;
+  const v = CONFIG.velocidad * (teclas.ShiftLeft ? CONFIG.correr : 1) * dt;
+  const dx = (-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * v, dz = (-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * v;
+  if (!aereo) {
+    if (!choca(P.x + dx, P.z)) P.x += dx;
+    if (!choca(P.x, P.z + dz)) P.z += dz;
+    P.x = Math.max(-90, Math.min(90, P.x)); P.z = Math.max(-90, Math.min(90, P.z));
+    camera.position.set(P.x, CONFIG.alturaOjos + Math.sin(t * 9) * 0.02 * (f || s ? 1 : 0), P.z);
+    camera.rotation.set(P.pitch, P.yaw, 0, "YXZ");
+  } else {
+    tAereo += dt * 0.15;
+    camera.position.set(Math.sin(tAereo) * 80, 40, Math.cos(tAereo) * 80); camera.lookAt(0, 14, 0);
+  }
+  const dentro = Math.abs(P.x) < 11.7 && Math.abs(P.z) < 9.7;
+  let txt = aereo ? "Vista aérea" : dentro ? "Vestíbulo" : "Plaza exterior";
+  if (dentro && !aereo) CONFIG.zonas.forEach(z => { if (Math.hypot(P.x - z.x, P.z - z.z) < 4.5) txt = z.nombre; });
+  zonaEl.textContent = txt;
+
+  globo.rotation.y = t * 0.3; anilloD.rotation.z = t * 0.5; anilloI.rotation.z = t * 0.2;
+  holo.rotation.y = t * 0.6; holoAnillo.rotation.x = Math.PI / 2 + Math.sin(t) * 0.3; holoAnillo.rotation.y = t * 0.7;
+  escudo.lookAt(camera.position.x, escudo.position.y, camera.position.z);
+  holo.position.y = holoAnillo.position.y = 3 + Math.sin(t * 1.5) * 0.12; escudo.position.y = holo.position.y;
+  baliza.visible = Math.floor(t * 2) % 2 === 0;
+  gotas.forEach((g, i) => { const u = (t * 0.7 + i / gotas.length) % 1, a = i * 2.4;
+    g.position.set(FX + Math.cos(a) * u * 2.2, 0.8 + 4 * u * (1 - u) * 3.2, FZ + Math.sin(a) * u * 2.2); });
+  dron.position.set(Math.cos(t * 0.3) * 24, 14 + Math.sin(t) * 0.6, 14 + Math.sin(t * 0.3) * 8);
+  dron.rotation.y = -t * 0.3;
+  renderer.render(scene, camera);
+}
+animar();
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+</script>
+</body>
+</html>
